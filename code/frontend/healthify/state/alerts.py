@@ -89,6 +89,7 @@ class AlertState(SessionState):
                 "title": row["title"],
                 "message": row["message"],
                 "severity": row["severity"],
+                "meal": "yes" if row["kind"].startswith("missing_") else "",
                 "when": _fmt(row["started_at"]),
                 "acknowledged": "yes" if row["acknowledged"] else "",
             }
