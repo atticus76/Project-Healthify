@@ -8,15 +8,23 @@ All app data lives in a cloud-hosted **PostgreSQL** database on **Supabase** (S2
 
 | Data | Table(s) | Code |
 |---|---|---|
-| Accounts (username, email, password hash, app settings) | `users` (SHA-256 password hashes until S3-02) | `auth_controller.py` |
+| Accounts (username, email, password hash, app settings) | `users` (salted scrypt password hashes; old SHA-256 hashes upgraded at sign-in) | `auth_controller.py` |
 | Health profiles | `health_profiles` | `profile_controller.py` |
 | Goals and goal progress | `health_goals`, `goal_progress` | `goals.py` |
 | Health alerts and alert email address | `health_alerts`, `alert_settings` | `alerts.py` |
 | Report preferences and generated reports | `report_preferences`, `health_reports` | `reports.py` |
-| Google OAuth tokens and in-progress OAuth requests | `google_connections`, `oauth_pending` (plaintext tokens until S3-02) | `token_store.py` |
+| Google OAuth tokens and in-progress OAuth requests | `google_connections`, `oauth_pending` (tokens Fernet-encrypted when `HEALTHIFY_ENCRYPTION_KEY` is set) | `token_store.py` |
 | Latest synced telemetry (emulator and Google) | `telemetry_snapshots`; kept in memory and saved at most once a minute, Google syncs right away | `telemetry_store.py` |
 
 The `/account` registration page (US-02, `account_controller.py`) still writes `data/accounts.json` and isn't reachable from the app; whether to remove or rework it is open (S2-04 cleanup C3). SQLite (`healthtrack.db`) and `users.txt` are no longer used.
+
+## Encryption (NFR-03, S3-02)
+
+`backend/security.py` (decided 2026-12-09, replacing the earlier bcrypt plan to avoid a new dependency):
+- **Passwords:** salted scrypt from Python's `hashlib` (N=2^14, r=8, p=5). Old SHA-256 hashes still sign in and are rehashed on the next successful sign-in.
+- **OAuth tokens and PKCE verifiers:** Fernet from `cryptography`, keyed by `HEALTHIFY_ENCRYPTION_KEY` (comma-separated for rotation, newest first). Plaintext rows are encrypted at startup.
+- **In transit:** `sslmode=require` to any non-local database; HTTPS from Render.
+- **Everything else at rest:** Supabase disk encryption.
 
 ## Charts
 
@@ -33,6 +41,4 @@ NFR-01 (<1 s responses) is checked by the standalone script `code/scripts/nfr01_
 ## Planned
 
 - **Docker:** a Dockerfile that installs Python 3.12 and the pinned Reflex version, for packaging the app only. The database stays on Supabase; there is no PostgreSQL container, including for tests (S2-04).
-- **Password hashing:** switch from SHA-256 to bcrypt (`bcrypt` library) (S3-02, NFR-03).
-- **Token encryption:** encrypt OAuth tokens at rest with Fernet from the `cryptography` library (S3-02, NFR-03).
 - **Load testing:** Locust, to verify NFR-04 (10 concurrent users, <1 s response time).

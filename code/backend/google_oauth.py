@@ -162,6 +162,8 @@ def refresh_access_token(refresh_token: str) -> dict:
 
 def revoke_token(token: str) -> None:
     """Tell Google to invalidate the grant. Best effort: we delete our copy either way."""
+    if not token:  # blank when the stored token couldn't be decrypted
+        return
     try:
         requests.post(REVOKE_ENDPOINT, data={"token": token}, timeout=REQUEST_TIMEOUT_S)
     except requests.RequestException:

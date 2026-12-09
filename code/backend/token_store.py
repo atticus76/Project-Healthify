@@ -20,6 +20,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from backend import security
 from backend.db import connect
 
 # Pending requests older than this are treated as abandoned.
@@ -38,7 +39,7 @@ def save_pending(state: str, code_verifier: str, user_id: str) -> None:
         conn.execute("DELETE FROM oauth_pending WHERE created_at < %s", (now - PENDING_TTL_S,))
         conn.execute(
             "INSERT INTO oauth_pending (state, code_verifier, user_id, created_at) VALUES (%s, %s, %s, %s)",
-            (state, code_verifier, user_id, now),
+            (state, security.encrypt_secret(code_verifier), user_id, now),
         )
 
 
@@ -51,7 +52,10 @@ def pop_pending(state: str) -> dict[str, Any] | None:
         ).fetchone()
     if row is None or row["created_at"] < time.time() - PENDING_TTL_S:
         return None
-    return row
+    try:
+        return {**row, "code_verifier": security.decrypt_secret(row["code_verifier"])}
+    except security.SecretUnreadable:
+        return None
 
 
 # --- connections ----------------------------------------------------------------
@@ -79,8 +83,8 @@ def save_connection(user_id: str, tokens: dict[str, Any]) -> None:
             (
                 user_id,
                 tokens.get("email", ""),
-                tokens["access_token"],
-                tokens["refresh_token"],
+                security.encrypt_secret(tokens["access_token"]),
+                security.encrypt_secret(tokens["refresh_token"]),
                 tokens["expires_at"],
                 tokens.get("scope", ""),
                 STATUS_CONNECTED,
@@ -91,16 +95,28 @@ def save_connection(user_id: str, tokens: dict[str, Any]) -> None:
 
 def get_connection(user_id: str) -> dict[str, Any] | None:
     with connect("load Google connection") as conn:
-        return conn.execute(
+        row = conn.execute(
             "SELECT * FROM google_connections WHERE user_id = %s", (user_id,)
         ).fetchone()
+    if row is None:
+        return None
+    try:
+        return {
+            **row,
+            "access_token": security.decrypt_secret(row["access_token"]),
+            "refresh_token": security.decrypt_secret(row["refresh_token"]),
+        }
+    except security.SecretUnreadable:
+        # Missing or wrong HEALTHIFY_ENCRYPTION_KEY: ask the user to reconnect.
+        mark_reconnect_required(user_id)
+        return {**row, "access_token": "", "refresh_token": "", "status": STATUS_RECONNECT}
 
 
 def update_access_token(user_id: str, access_token: str, expires_at: int) -> None:
     with connect("save refreshed Google token") as conn:
         conn.execute(
             "UPDATE google_connections SET access_token = %s, expires_at = %s, status = %s WHERE user_id = %s",
-            (access_token, expires_at, STATUS_CONNECTED, user_id),
+            (security.encrypt_secret(access_token), expires_at, STATUS_CONNECTED, user_id),
         )
 
 
