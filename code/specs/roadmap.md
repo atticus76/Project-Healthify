@@ -78,7 +78,7 @@ Spec (scenario 2, scheduled sync and backoff): [features/S1-03-scheduled-device-
 - **Spec must define:** the internal telemetry model, sync trigger (manual / on load / scheduled), page sizes per data type, and deduplication rules.
 
 ### S1-05: Dashboard
-Spec: [features/S1-05-dashboard.md](features/S1-05-dashboard.md) (draft; implemented before approval). At a glance: latest values only, with no charts.
+Spec: [features/S1-05-dashboard.md](features/S1-05-dashboard.md) (draft; implemented before approval). Opens at a glance (latest values), with a switch to the live charts.
 - Cards for the latest values of each metric, with a source label (live vs. emulated).
 - Shows the medical disclaimer (FR-03).
 - **Spec must define:** which metrics appear, layout, empty/loading/error states, and the refresh behaviour.

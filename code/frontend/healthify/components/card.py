@@ -1,7 +1,38 @@
 import reflex as rx
 from ..state.telemetry import TelemetryState
 from ..state.devices import DeviceState
+from ..state.dashboard import DashboardState
 from backend.telemetry_emulator import DATA_TYPES
+
+
+def _telemetry_chart(title: str, points) -> rx.Component:
+    return rx.vstack(
+        rx.text(title, weight="bold", size="2"),
+        rx.recharts.line_chart(
+            rx.recharts.line(
+                data_key="value",
+                type_="monotone",
+                stroke="#38a169",
+                is_animation_active=False,
+            ),
+            rx.recharts.x_axis(
+                data_key="time",
+                type_="number",
+                domain=[1, 10],
+                ticks=list(range(1, 11)),
+            ),
+            rx.recharts.y_axis(),
+            data=points,
+            width="100%",
+            height=120,
+        ),
+        width="100%",
+        min_width="100%",
+        max_width="100%",
+        align="stretch",
+        align_self="stretch",
+        spacing="1",
+    )
 
 
 def _reading_tile(reading) -> rx.Component:
@@ -15,6 +46,29 @@ def _reading_tile(reading) -> rx.Component:
         border_radius="8px",
         background_color=rx.color_mode_cond("#ffffff", "#1a202c"),
         border=rx.color_mode_cond("1px solid #e2e8f0", "1px solid #4a5568"),
+    )
+
+
+def _glance_grid() -> rx.Component:
+    return rx.cond(
+        TelemetryState.readings.length() > 0,
+        rx.grid(
+            rx.foreach(TelemetryState.readings, _reading_tile),
+            columns=rx.breakpoints(initial="2", sm="3"),
+            gap="2",
+            width="100%",
+        ),
+        rx.text("Waiting for the first reading...", size="2", color="gray"),
+    )
+
+
+def _view_switch() -> rx.Component:
+    return rx.segmented_control.root(
+        rx.segmented_control.item("At a glance", value="glance"),
+        rx.segmented_control.item("Charts", value="charts"),
+        value=rx.cond(DashboardState.show_charts, "charts", "glance"),
+        on_change=DashboardState.set_view,
+        size="1",
     )
 
 
@@ -100,15 +154,46 @@ def device_card() -> rx.Component:
                         ),
                         color="white",
                     ),
+                    _view_switch(),
                     rx.cond(
-                        TelemetryState.readings.length() > 0,
-                        rx.grid(
-                            rx.foreach(TelemetryState.readings, _reading_tile),
-                            columns=rx.breakpoints(initial="2", sm="3"),
-                            gap="2",
-                            width="100%",
+                        DashboardState.show_charts,
+                    rx.box(
+                        _telemetry_chart("Steps", TelemetryState.steps_points),
+                        _telemetry_chart("Heart rate", TelemetryState.heart_rate_points),
+                        _telemetry_chart(
+                            "Resting heart rate",
+                            TelemetryState.resting_heart_rate_points,
                         ),
-                        rx.text("Waiting for the first reading...", size="2", color="gray"),
+                        _telemetry_chart("Heart-rate variability", TelemetryState.hrv_points),
+                        _telemetry_chart(
+                            "Daily heart-rate variability",
+                            TelemetryState.daily_hrv_points,
+                        ),
+                        _telemetry_chart(
+                            "Active-zone minutes",
+                            TelemetryState.zone_minutes_points,
+                        ),
+                        _telemetry_chart("Total calories", TelemetryState.calories_points),
+                        _telemetry_chart("Distance", TelemetryState.distance_points),
+                        _telemetry_chart(
+                            "Oxygen saturation",
+                            TelemetryState.oxygen_points,
+                        ),
+                        width="100%",
+                        min_width="100%",
+                        align="stretch",
+                        align_self="stretch",
+                        box_sizing="border-box",
+                        contain="size",
+                        min_height="390px",
+                        flex="1 0 390px",
+                        overflow_y="auto",
+                        overflow_x="hidden",
+                        padding="0.5em",
+                        border_radius="8px",
+                        background_color=rx.color_mode_cond("#ffffff", "#1a202c"),
+                    ),
+                        _glance_grid(),
                     ),
                     width="100%",
                     flex_grow=1,
