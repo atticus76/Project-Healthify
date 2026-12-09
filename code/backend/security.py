@@ -22,14 +22,11 @@ NFR-03:
 from __future__ import annotations
 
 import base64
-import functools
 import hashlib
 import hmac
 import logging
 import os
 import re
-import threading
-from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
@@ -216,24 +213,15 @@ def tls_kwargs(url: str) -> dict[str, str]:
     return {"sslmode": "require"}
 
 
-# --- Wiring it into the existing modules -------------------------------------------
+# --- Startup -------------------------------------------------------------------
 
-_install_lock = threading.Lock()
-_installed = False
+def startup() -> None:
+    """Check the key and encrypt any plaintext tokens. Called once when the app starts.
 
-
-def install() -> None:
-    """Turn on NFR-03 protections for this process. Safe to call more than once."""
-    global _installed
-    with _install_lock:
-        if _installed:
-            return
-        _keys()  # a malformed key should fail loudly here, not at first sign-in
-        _install_tls()
-        _install_passwords()
-        _install_token_encryption()
-        _installed = True
-
+    auth_controller, token_store and db call the helpers above directly, so
+    this only validates configuration and migrates old rows.
+    """
+    _keys()  # a malformed key should fail loudly here, not at first sign-in
     if not encryption_enabled():
         log.warning(
             "%s isn't set: Google tokens are NOT encrypted at rest. Generate a key with "
@@ -251,123 +239,3 @@ def install() -> None:
         # Never block startup over this; plaintext rows stay readable and
         # are encrypted on the next start that reaches the database.
         log.warning("Couldn't encrypt stored tokens at startup; will retry next start.")
-
-
-def _install_tls() -> None:
-    from backend import db
-
-    original = db.ConnectionPool
-
-    class TLSConnectionPool(original):  # type: ignore[misc, valid-type]
-        def __init__(self, conninfo: str = "", *args: Any, **options: Any) -> None:
-            options["kwargs"] = {**tls_kwargs(conninfo), **(options.get("kwargs") or {})}
-            super().__init__(conninfo, *args, **options)
-
-    db.ConnectionPool = TLSConnectionPool
-
-
-def _install_passwords() -> None:
-    from backend import account_controller, auth_controller as auth
-
-    def check_login(conn, identifier: str, password: str) -> str | None:
-        # Same lookup as auth_controller._check_login, with a real password check.
-        if "@" in identifier:
-            query, key = "SELECT username, password_hash FROM users WHERE email = %s", auth._email_key(identifier)
-        else:
-            query, key = "SELECT username, password_hash FROM users WHERE username = %s", auth._username_key(identifier)
-        row = conn.execute(query, (key,)).fetchone()
-        if row is None:
-            return None
-        matches, needs_rehash = verify_password(password, row["password_hash"])
-        if not matches:
-            return None
-        if needs_rehash:  # upgrade old SHA-256 hashes, in the same transaction
-            conn.execute(
-                "UPDATE users SET password_hash = %s WHERE username = %s AND password_hash = %s",
-                (hash_password(password), row["username"], row["password_hash"]),
-            )
-        return row["username"]
-
-    def change_password(username: str, current_password: str, new_password: str) -> tuple[bool, str]:
-        validation_error = auth._valid_password(new_password)
-        if validation_error:
-            return False, validation_error
-        with auth.connect("change password") as conn:
-            row = conn.execute(
-                "SELECT password_hash FROM users WHERE username = %s", (auth._username_key(username),)
-            ).fetchone()
-            if row is None or not verify_password(current_password, row["password_hash"])[0]:
-                return False, "The current password is incorrect."
-            conn.execute(
-                "UPDATE users SET password_hash = %s WHERE username = %s",
-                (hash_password(new_password), auth._username_key(username)),
-            )
-        return True, "Password changed successfully."
-
-    auth._hash_password = hash_password  # used when registering
-    auth._check_login = check_login  # used by sign_in and authenticate
-    auth.change_password = change_password
-    account_controller.hash_password = hash_password  # the old /account page
-
-
-def _install_token_encryption() -> None:
-    from backend import google_oauth, token_store
-
-    save_pending, pop_pending = token_store.save_pending, token_store.pop_pending
-    save_connection, get_connection = token_store.save_connection, token_store.get_connection
-    update_access_token, revoke_token = token_store.update_access_token, google_oauth.revoke_token
-
-    @functools.wraps(save_pending)
-    def save_pending_encrypted(state: str, code_verifier: str, user_id: str) -> None:
-        save_pending(state, encrypt_secret(code_verifier), user_id)
-
-    @functools.wraps(pop_pending)
-    def pop_pending_decrypted(state: str) -> dict[str, Any] | None:
-        row = pop_pending(state)
-        if row is None:
-            return None
-        try:
-            return {**row, "code_verifier": decrypt_secret(row["code_verifier"])}
-        except SecretUnreadable:
-            log.warning("Pending Google connection for %s can't be decrypted; ignoring it.", row["user_id"])
-            return None
-
-    @functools.wraps(save_connection)
-    def save_connection_encrypted(user_id: str, tokens: dict[str, Any]) -> None:
-        save_connection(user_id, {
-            **tokens,
-            "access_token": encrypt_secret(tokens["access_token"]),
-            "refresh_token": encrypt_secret(tokens["refresh_token"]),
-        })
-
-    @functools.wraps(get_connection)
-    def get_connection_decrypted(user_id: str) -> dict[str, Any] | None:
-        row = get_connection(user_id)
-        if row is None:
-            return None
-        try:
-            return {
-                **row,
-                "access_token": decrypt_secret(row["access_token"]),
-                "refresh_token": decrypt_secret(row["refresh_token"]),
-            }
-        except SecretUnreadable:
-            log.warning("Google tokens for %s can't be decrypted; asking them to reconnect.", user_id)
-            token_store.mark_reconnect_required(user_id)
-            return {**row, "access_token": "", "refresh_token": "", "status": token_store.STATUS_RECONNECT}
-
-    @functools.wraps(update_access_token)
-    def update_access_token_encrypted(user_id: str, access_token: str, expires_at: int) -> None:
-        update_access_token(user_id, encrypt_secret(access_token), expires_at)
-
-    @functools.wraps(revoke_token)
-    def revoke_nonblank_token(token: str) -> None:
-        if token:  # blank when the stored token couldn't be decrypted
-            revoke_token(token)
-
-    token_store.save_pending = save_pending_encrypted
-    token_store.pop_pending = pop_pending_decrypted
-    token_store.save_connection = save_connection_encrypted
-    token_store.get_connection = get_connection_decrypted
-    token_store.update_access_token = update_access_token_encrypted
-    google_oauth.revoke_token = revoke_nonblank_token

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from pathlib import Path
 from typing import Any
+
+from backend import security
 
 # Store registered accounts in data/accounts.json so they persist across runs
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
@@ -53,8 +54,8 @@ def validate_credentials(email: str, password: str) -> str | None:
 
 
 def hash_password(password: str) -> str:
-    """Return a SHA-256 hex digest of the password."""
-    return hashlib.sha256(password.encode("utf-8")).hexdigest()
+    """Salted scrypt (NFR-03); see backend.security."""
+    return security.hash_password(password)
 
 
 def register_account(email: str, password: str) -> tuple[bool, str]:

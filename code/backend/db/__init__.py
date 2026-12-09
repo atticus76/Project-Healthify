@@ -33,6 +33,8 @@ from dotenv import load_dotenv
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool, PoolTimeout
 
+from backend.security import tls_kwargs
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
@@ -125,6 +127,8 @@ def _pool(url: str) -> ConnectionPool:
                 max_size=POOL_MAX_SIZE,
                 max_idle=POOL_MAX_IDLE_SECONDS,
                 kwargs={
+                    # TLS to any non-local database (NFR-03).
+                    **tls_kwargs(url),
                     "row_factory": dict_row,
                     "connect_timeout": CONNECT_TIMEOUT_SECONDS,
                     # Automatic prepared statements can collide behind

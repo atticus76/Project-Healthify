@@ -9,12 +9,12 @@ Database failures raise `backend.db.DatabaseError`; callers show its message.
 
 from __future__ import annotations
 
-import hashlib
 import re
 from typing import Any
 
 from psycopg.types.json import Jsonb
 
+from backend import security
 from backend.db import connect
 
 # Who is signed in is per browser session (SessionState in the frontend), not
@@ -34,7 +34,8 @@ def _email_key(value: str) -> str:
 
 
 def _hash_password(password: str) -> str:
-    return hashlib.sha256(password.encode("utf-8")).hexdigest()
+    """Salted scrypt (NFR-03); see backend.security."""
+    return security.hash_password(password)
 
 
 def _valid_password(password: str) -> str | None:
@@ -108,8 +109,16 @@ def _check_login(conn, identifier: str, password: str) -> str | None:
     else:
         query, key = "SELECT username, password_hash FROM users WHERE username = %s", _username_key(identifier)
     row = conn.execute(query, (key,)).fetchone()
-    if row is None or row["password_hash"] != _hash_password(password):
+    if row is None:
         return None
+    matches, needs_rehash = security.verify_password(password, row["password_hash"])
+    if not matches:
+        return None
+    if needs_rehash:  # upgrade an old SHA-256 hash, in the same transaction
+        conn.execute(
+            "UPDATE users SET password_hash = %s WHERE username = %s AND password_hash = %s",
+            (_hash_password(password), row["username"], row["password_hash"]),
+        )
     return row["username"]
 
 
@@ -212,7 +221,7 @@ def change_password(username: str, current_password: str, new_password: str) -> 
             "SELECT password_hash FROM users WHERE username = %s",
             (_username_key(username),),
         ).fetchone()
-        if row is None or row["password_hash"] != _hash_password(current_password):
+        if row is None or not security.verify_password(current_password, row["password_hash"])[0]:
             return False, "The current password is incorrect."
         conn.execute(
             "UPDATE users SET password_hash = %s WHERE username = %s",

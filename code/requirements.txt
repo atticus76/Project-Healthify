@@ -1,4 +1,5 @@
 google-auth-oauthlib>=1.2
+cryptography>=42  # Fernet token encryption (NFR-03)
 psycopg[binary,pool]>=3.2
 python-dotenv
 pytest

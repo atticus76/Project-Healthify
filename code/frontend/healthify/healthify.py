@@ -3,7 +3,7 @@ import os
 import reflex as rx
 from backend import db
 from backend import goals as goals_backend
-from backend import google_health
+from backend import google_health, security
 from backend import reports as reports_backend
 from .errors import handle_backend_exception
 from .pages import (
@@ -23,6 +23,7 @@ from .pages.placeholders import disclaimer
 building_frontend = os.getenv("HEALTHIFY_FRONTEND_BUILD") == "1"
 if not building_frontend:
     db.require_database_url()
+    security.startup()  # NFR-03: encrypt any plaintext Google tokens
 
 app = rx.App(
     backend_exception_handler=handle_backend_exception,
