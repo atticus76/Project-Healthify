@@ -466,3 +466,32 @@ def summarize_fitbit_data(
             f"{data_type}: {len(points)}/{limit} points | latest {value}{unit}"
         )
     return summaries
+
+
+# S1-05: label, field path, unit, and a formatter for each metric on the dashboard.
+_GLANCE_METRICS = [
+    ("Steps", "steps", "steps", "count", "steps", lambda v: f"{int(v):,}"),
+    ("Heart rate", "heart-rate", "heartRate", "beatsPerMinute", "bpm", lambda v: f"{v:.0f}"),
+    ("Resting HR", "daily-resting-heart-rate", "dailyRestingHeartRate", "beatsPerMinute", "bpm", lambda v: f"{v:.0f}"),
+    ("HRV", "heart-rate-variability", "heartRateVariability",
+     "rootMeanSquareOfSuccessiveDifferencesMilliseconds", "ms", lambda v: f"{v:.0f}"),
+    ("Daily HRV", "daily-heart-rate-variability", "dailyHeartRateVariability",
+     "averageHeartRateVariabilityMilliseconds", "ms", lambda v: f"{v:.0f}"),
+    ("Zone minutes", "active-zone-minutes", "activeZoneMinutes", "activeZoneMinutes", "min", lambda v: f"{v:.0f}"),
+    ("Calories", "total-calories", "totalCalories", "caloriesKcal", "kcal", lambda v: f"{v:,.0f}"),
+    ("Distance", "distance", "distance", "distanceMillimeters", "km", lambda v: f"{v / 1_000_000:.2f}"),
+    ("SpO2", "daily-oxygen-saturation", "dailyOxygenSaturation", "averagePercentage", "%", lambda v: f"{v:.0f}"),
+]
+
+
+def latest_readings(data: dict[str, dict[str, list[dict[str, Any]]]]) -> list[dict[str, str]]:
+    """Latest value of each metric, formatted for the at-a-glance dashboard (S1-05)."""
+    readings = []
+    for label, data_type, value_key, field_key, unit, fmt in _GLANCE_METRICS:
+        points = data.get(data_type, {}).get("dataPoints", [])
+        try:
+            value = fmt(float(points[0][value_key][field_key]))
+        except (IndexError, KeyError, TypeError, ValueError):
+            value = "—"
+        readings.append({"label": label, "value": value, "unit": unit})
+    return readings

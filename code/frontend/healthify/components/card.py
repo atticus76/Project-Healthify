@@ -1,6 +1,7 @@
 import reflex as rx
 from ..state.telemetry import TelemetryState
 from ..state.devices import DeviceState
+from ..state.dashboard import DashboardState
 from backend.telemetry_emulator import DATA_TYPES
 
 
@@ -31,6 +32,53 @@ def _telemetry_chart(title: str, points) -> rx.Component:
         align="stretch",
         align_self="stretch",
         spacing="1",
+    )
+
+
+def _reading_tile(reading) -> rx.Component:
+    return rx.vstack(
+        rx.text(reading["label"], size="1", color="gray"),
+        rx.text(reading["value"], weight="bold", size="5"),
+        rx.text(reading["unit"], size="1"),
+        spacing="0",
+        align="center",
+        padding="0.6em",
+        border_radius="8px",
+        background_color=rx.color_mode_cond("#ffffff", "#1a202c"),
+        border=rx.color_mode_cond("1px solid #e2e8f0", "1px solid #4a5568"),
+    )
+
+
+def _glance_grid() -> rx.Component:
+    return rx.cond(
+        TelemetryState.readings.length() > 0,
+        rx.grid(
+            rx.foreach(TelemetryState.readings, _reading_tile),
+            columns=rx.breakpoints(initial="2", sm="3"),
+            gap="2",
+            width="100%",
+        ),
+        rx.text("Waiting for the first reading...", size="2", color="gray"),
+    )
+
+
+def _view_switch() -> rx.Component:
+    return rx.segmented_control.root(
+        rx.segmented_control.item("At a glance", value="glance"),
+        rx.segmented_control.item("Charts", value="charts"),
+        value=rx.cond(DashboardState.show_charts, "charts", "glance"),
+        on_change=DashboardState.set_view,
+        size="1",
+    )
+
+
+def _disclaimer_note() -> rx.Component:
+    return rx.text(
+        "Healthify is not medical advice and can't detect emergencies. ",
+        rx.link("Read the disclaimer", href="/disclaimer"),
+        size="1",
+        color="gray",
+        text_align="center",
     )
 
 
@@ -106,6 +154,9 @@ def device_card() -> rx.Component:
                         ),
                         color="white",
                     ),
+                    _view_switch(),
+                    rx.cond(
+                        DashboardState.show_charts,
                     rx.box(
                         _telemetry_chart("Steps", TelemetryState.steps_points),
                         _telemetry_chart("Heart rate", TelemetryState.heart_rate_points),
@@ -142,6 +193,8 @@ def device_card() -> rx.Component:
                         border_radius="8px",
                         background_color=rx.color_mode_cond("#ffffff", "#1a202c"),
                     ),
+                        _glance_grid(),
+                    ),
                     width="100%",
                     flex_grow=1,
                     align="stretch",
@@ -172,6 +225,7 @@ def device_card() -> rx.Component:
                 ),
                 ),
             ),
+            _disclaimer_note(),
             align="center",
             justify="center",
             spacing="3",
