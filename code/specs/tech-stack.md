@@ -28,7 +28,7 @@ The `/account` registration page (US-02, `account_controller.py`) still writes `
 
 ## Charts
 
-Dashboard charts use Reflex's built-in Recharts components (`rx.recharts`), so they need no extra library.
+Charts use Reflex's built-in Recharts components (`rx.recharts`), so they need no extra library. The dashboard itself shows no charts, only the latest values (decided 2026-12-09, [S1-05](features/S1-05-dashboard.md)). Trend charts belong on the Reports page (S2-05).
 
 ## Notifications
 

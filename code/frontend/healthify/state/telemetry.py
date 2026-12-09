@@ -6,6 +6,7 @@ from backend.telemetry_emulator import (
     PROFILES,
     SCENARIOS,
     generate_fitbit_data,
+    latest_readings,
     summarize_fitbit_data,
 )
 from backend import goals as goals_backend
@@ -20,6 +21,7 @@ class TelemetryState(SessionState):
     enabled: bool = False
     show_payload: bool = False
     summaries: list[str] = []
+    readings: list[dict[str, str]] = []
     payload_json: str = ""
     device_name: str = "Telemetry Emulator"
     steps_points: list[dict[str, int | float | None]] = []
@@ -133,6 +135,7 @@ class TelemetryState(SessionState):
         telemetry_store.clear(self.username, "emulator")
         self.show_payload = False
         self.summaries = []
+        self.readings = []
         self.payload_json = ""
         self._clear_chart_points()
 
@@ -151,6 +154,7 @@ class TelemetryState(SessionState):
             except goals_backend.EmulatorDisabled:
                 self.enabled = False
                 self.summaries = []
+                self.readings = []
                 self.payload_json = ""
                 self._clear_chart_points()
                 return
@@ -159,6 +163,7 @@ class TelemetryState(SessionState):
         # In memory every refresh; saved to the cloud at most once a minute.
         telemetry_store.save(self.username, data, source="emulator")
         self.summaries = summarize_fitbit_data(data)
+        self.readings = latest_readings(data)
         self.payload_json = json.dumps(data, indent=2)
         if self.chart_cycle_position >= self.chart_window_seconds:
             self._clear_chart_points()
