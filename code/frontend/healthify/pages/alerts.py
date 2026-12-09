@@ -10,15 +10,20 @@ from ..state.auth import AuthState
 
 def _alert_row(alert) -> rx.Component:
     urgent = alert["severity"] == "urgent"
+    meal = alert["meal"] != ""
     return rx.box(
         rx.hstack(
-            rx.cond(urgent, rx.icon("heart_pulse", size=22), rx.icon("wifi_off", size=22)),
+            rx.cond(
+                urgent,
+                rx.icon("heart_pulse", size=22),
+                rx.cond(meal, rx.icon("utensils", size=22), rx.icon("wifi_off", size=22)),
+            ),
             rx.vstack(
                 rx.hstack(
                     rx.text(alert["title"], weight="bold"),
                     rx.badge(
-                        rx.cond(urgent, "Urgent", "Check device"),
-                        color_scheme=rx.cond(urgent, "red", "orange"),
+                        rx.cond(urgent, "Urgent", rx.cond(meal, "Meal reminder", "Check device")),
+                        color_scheme=rx.cond(urgent, "red", rx.cond(meal, "blue", "orange")),
                     ),
                     align="center",
                 ),
